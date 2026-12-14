@@ -1,6 +1,6 @@
 {
   "name": "pasteguard",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "Privacy proxy for LLMs. Masks personal data and secrets before sending to your provider.",
   "type": "module",
   "main": "src/index.ts",
