@@ -221,7 +221,7 @@ describe("PIIDetector", () => {
       const config = getConfig();
       const previousDenylist = config.masking.denylist;
       config.masking.denylist = [{ pattern: "ProjectX", type: "PROJECT_NAME", regex: false }];
-      mockDetector({});
+      const analyzeRequests = mockDetector({});
 
       try {
         const detector = new PIIDetector();
@@ -234,8 +234,68 @@ describe("PIIDetector", () => {
 
         expect(result.hasPII).toBe(false);
         expect(result.spanEntities[0]).toHaveLength(0);
+        // The detector still runs for scanned roles, just not for the system span.
+        expect(analyzeRequests.map((r) => (r as { text: string }).text)).toEqual([
+          "No sensitive data",
+        ]);
       } finally {
         config.masking.denylist = previousDenylist;
+      }
+    });
+
+    test("applies denylist to roles outside scan_roles when denylist_scan_roles is set", async () => {
+      const config = getConfig();
+      const previousDenylist = config.masking.denylist;
+      const previousDenylistRoles = config.masking.denylist_scan_roles;
+      config.masking.denylist = [{ pattern: "ProjectX", type: "PROJECT_NAME", regex: false }];
+      config.masking.denylist_scan_roles = ["user", "system"];
+      const analyzeRequests = mockDetector({});
+
+      try {
+        const detector = new PIIDetector();
+        const request = createRequest([
+          { role: "system", content: "Launch ProjectX" },
+          { role: "user", content: "No sensitive data" },
+        ]);
+
+        const result = await detector.analyzeRequest(request, openaiExtractor);
+
+        expect(result.hasPII).toBe(true);
+        expect(result.spanEntities[0]).toEqual([
+          { entity_type: "PROJECT_NAME", start: 7, end: 15, score: 1 },
+        ]);
+        // The detector stays gated by pii_detection.scan_roles: only the user span is sent.
+        expect(analyzeRequests.map((r) => (r as { text: string }).text)).toEqual([
+          "No sensitive data",
+        ]);
+      } finally {
+        config.masking.denylist = previousDenylist;
+        config.masking.denylist_scan_roles = previousDenylistRoles;
+      }
+    });
+
+    test("denylist_scan_roles replaces the denylist role set instead of extending it", async () => {
+      const config = getConfig();
+      const previousDenylist = config.masking.denylist;
+      const previousDenylistRoles = config.masking.denylist_scan_roles;
+      config.masking.denylist = [{ pattern: "ProjectX", type: "PROJECT_NAME", regex: false }];
+      config.masking.denylist_scan_roles = ["system"];
+      mockDetector({});
+
+      try {
+        const detector = new PIIDetector();
+        const request = createRequest([
+          { role: "system", content: "Launch ProjectX" },
+          { role: "user", content: "Also ProjectX" },
+        ]);
+
+        const result = await detector.analyzeRequest(request, openaiExtractor);
+
+        expect(result.spanEntities[0]).toHaveLength(1);
+        expect(result.spanEntities[1]).toHaveLength(0);
+      } finally {
+        config.masking.denylist = previousDenylist;
+        config.masking.denylist_scan_roles = previousDenylistRoles;
       }
     });
 

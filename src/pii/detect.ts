@@ -261,6 +261,13 @@ export class PIIDetector {
 
     // Detect PII for each span independently
     const scanRoles = new Set(config.pii_detection.scan_roles);
+    // The denylist is a literal/regex pass and far cheaper than the detector, so it can
+    // cover roles the detector skips. Unset = follow scan_roles (default behaviour).
+    const denylistRoles = new Set(
+      config.masking.denylist_scan_roles?.length
+        ? config.masking.denylist_scan_roles
+        : config.pii_detection.scan_roles,
+    );
     const allowlist = config.masking.allowlist;
     const denylist = config.masking.denylist;
 
@@ -271,13 +278,19 @@ export class PIIDetector {
         continue;
       }
 
-      if (!span.alwaysScan && (!span.role || !scanRoles.has(span.role))) {
+      const inScanRoles = span.alwaysScan || (!!span.role && scanRoles.has(span.role));
+      const inDenylistRoles = span.alwaysScan || (!!span.role && denylistRoles.has(span.role));
+
+      if (!inScanRoles && !inDenylistRoles) {
         spanEntities.push([]);
         continue;
       }
 
-      const denylistedEntities = findDenylistedEntities(span.text, denylist, knownPlaceholders);
-      const detectedEntities = config.pii_detection.enabled ? await this.detectPII(span.text) : [];
+      const denylistedEntities = inDenylistRoles
+        ? findDenylistedEntities(span.text, denylist, knownPlaceholders)
+        : [];
+      const detectedEntities =
+        config.pii_detection.enabled && inScanRoles ? await this.detectPII(span.text) : [];
       const uncoveredEntities = subtractPlaceholderOverlaps(
         span.text,
         detectedEntities,
