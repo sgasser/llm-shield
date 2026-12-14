@@ -88,6 +88,17 @@ const DenylistPatternSchema = z
     validateRegexPattern(entry.pattern, entry.regex, ctx, "Invalid denylist regex pattern");
   });
 
+const KNOWN_SCAN_ROLES = ["user", "tool", "function", "mcp", "system", "developer", "assistant"];
+const DEFAULT_SCAN_ROLES = ["user", "tool", "function", "mcp"];
+const scanRoleListSchema = z.array(
+  z.string().refine((role) => KNOWN_SCAN_ROLES.includes(role), {
+    message: `Unknown scan role (allowed: ${KNOWN_SCAN_ROLES.join(", ")})`,
+  }),
+);
+const scanRolesField = scanRoleListSchema
+  .default([...DEFAULT_SCAN_ROLES])
+  .transform((roles) => (roles.length > 0 ? roles : [...DEFAULT_SCAN_ROLES]));
+
 const MaskingSchema = z.object({
   show_markers: z.boolean().default(false),
   marker_text: z.string().default("[protected]"),
@@ -96,6 +107,9 @@ const MaskingSchema = z.object({
     .default([])
     .transform((arr) => [...DEFAULT_ALLOWLIST, ...arr]),
   denylist: z.array(DenylistPatternSchema).default([]),
+  // Roles the denylist applies to. Unset or empty keeps today's behaviour: the
+  // denylist follows pii_detection.scan_roles.
+  denylist_scan_roles: scanRoleListSchema.optional(),
 });
 
 const PhoneRegionSchema = z
@@ -115,17 +129,6 @@ const PhoneRegionsSchema = z
   })
   .pipe(z.array(PhoneRegionSchema))
   .default([]);
-
-const KNOWN_SCAN_ROLES = ["user", "tool", "function", "mcp", "system", "developer", "assistant"];
-const DEFAULT_SCAN_ROLES = ["user", "tool", "function", "mcp"];
-const scanRolesField = z
-  .array(
-    z.string().refine((role) => KNOWN_SCAN_ROLES.includes(role), {
-      message: `Unknown scan role (allowed: ${KNOWN_SCAN_ROLES.join(", ")})`,
-    }),
-  )
-  .default([...DEFAULT_SCAN_ROLES])
-  .transform((roles) => (roles.length > 0 ? roles : [...DEFAULT_SCAN_ROLES]));
 
 const PIIDetectionSchema = z.object({
   enabled: z.boolean().default(true),

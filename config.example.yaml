@@ -64,6 +64,10 @@ masking:
   #     type: CUSTOMER_ID
   #     regex: true
 
+  # Roles the denylist applies to. Replaces, does not extend. Default:
+  # pii_detection.scan_roles.
+  # denylist_scan_roles: [user, tool, function, mcp, system]
+
 # PII Detection settings (detector service, /analyze contract)
 pii_detection:
   # URL of the detector service (see detector/). Defaults to localhost, which is

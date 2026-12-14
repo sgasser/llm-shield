@@ -123,6 +123,8 @@ masking:
 
 Patterns are matched literally by default. Set `regex: true` for JavaScript regex syntax — use single quotes in YAML when the pattern contains backslashes. A regex pattern must not match the empty string (use `\d+`, not `\d*`); empty-matching patterns are rejected at startup because they would mask nothing.
 
+The denylist follows `pii_detection.scan_roles` by default. To cover roles the detector skips, see [Denylist Scan Roles](#denylist-scan-roles).
+
 ## Scan Roles
 
 By default, PasteGuard scans user messages and tool results. It skips system, developer,
@@ -148,3 +150,31 @@ pii_detection:
 | `mcp` | PasteGuard internal label for MCP tool items, such as Codex `mcp_tool_call` output |
 
 If `scan_roles` is set, PasteGuard scans exactly those roles.
+
+## Denylist Scan Roles
+
+`scan_roles` gates the detector, which is the expensive part: a large system prompt can take tens
+of seconds to analyze on CPU. The denylist is a literal or regex pass over the same text and costs
+orders of magnitude less, so it can cover roles the detector skips:
+
+```yaml
+masking:
+  denylist_scan_roles:
+    - user
+    - tool
+    - function
+    - mcp
+    - system
+```
+
+The denylist then applies to every listed role regardless of `pii_detection.scan_roles`, while the
+detector call stays gated by `scan_roles`. A role in neither list gets neither. The list
+**replaces** the denylist role set, it does not extend it: with `denylist_scan_roles: [system]` the
+denylist stops applying to user and tool text, so list every role you want covered.
+
+When `denylist_scan_roles` is absent or empty, the denylist follows `pii_detection.scan_roles` —
+the default, unchanged behaviour. Allowed labels are the same as for `scan_roles`; unknown labels
+are rejected at startup.
+
+This setting covers the PII denylist only. Secrets detection has no denylist and keeps following
+`secrets_detection.scan_roles`.
