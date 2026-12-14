@@ -1,6 +1,6 @@
 {
   "name": "pasteguard",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "Privacy proxy for LLMs. Masks personal data and secrets before sending to your provider.",
   "type": "module",
   "main": "src/index.ts",
@@ -29,7 +29,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@biomejs/biome": "^2.6.10",
     "@types/bun": "latest",
     "@types/pg": "^8.23.1",
     "typescript": "^7.0.2"
