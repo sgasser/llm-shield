@@ -5,7 +5,12 @@ import { getConfig } from "../config";
 import { formatMaskedRequestForLog } from "../logging/log-content";
 import { logRequest } from "../logging/logger";
 import type { PlaceholderContext } from "../masking/context";
-import { anthropicExtractor, remaskAnthropicToolUseHistory } from "../masking/extractors/anthropic";
+import {
+  anthropicExtractor,
+  appendAnthropicSystemText,
+  remaskAnthropicToolUseHistory,
+} from "../masking/extractors/anthropic";
+import { addPlaceholderInstruction } from "../masking/placeholder-instruction";
 import { restoreResponse } from "../masking/restorer";
 import type { PIIDetectResult } from "../pii/request";
 import {
@@ -234,9 +239,10 @@ function formatRequestForLog(request: AnthropicRequest): string | undefined {
  * Mask a request for forwarding. Returns an error response when it must not be forwarded.
  */
 async function applyPrivacy(c: Context, request: AnthropicRequest, startTime: number) {
+  const config = getConfig();
   let privacy: PrivacyPipelineResult<AnthropicRequest>;
   try {
-    privacy = await processPrivacyPipeline(request, getConfig(), anthropicExtractor);
+    privacy = await processPrivacyPipeline(request, config, anthropicExtractor);
   } catch (error) {
     if (error instanceof PrivacyPipelineDetectionError) {
       console.error("PII detection error:", error.cause ?? error);
@@ -259,10 +265,15 @@ async function applyPrivacy(c: Context, request: AnthropicRequest, startTime: nu
     throw new Error("PII detection result missing from privacy pipeline");
   }
 
-  const providerRequest = remaskAnthropicToolUseHistory(
-    privacy.request,
-    privacy.piiMaskingContext,
-    secretsResult.maskingContext,
+  const providerRequest = addPlaceholderInstruction(
+    remaskAnthropicToolUseHistory(
+      privacy.request,
+      privacy.piiMaskingContext,
+      secretsResult.maskingContext,
+    ),
+    appendAnthropicSystemText,
+    config.masking,
+    { piiContext: privacy.piiMaskingContext, secretsContext: secretsResult.maskingContext },
   );
 
   return { ...privacy, piiResult, providerRequest };

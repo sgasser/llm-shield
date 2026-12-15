@@ -110,6 +110,7 @@ const MaskingSchema = z.object({
   // Roles the denylist applies to. Unset or empty keeps today's behaviour: the
   // denylist follows pii_detection.scan_roles.
   denylist_scan_roles: scanRoleListSchema.optional(),
+  placeholder_instruction: z.boolean().optional(),
 });
 
 const PhoneRegionSchema = z

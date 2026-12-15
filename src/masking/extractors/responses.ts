@@ -155,6 +155,16 @@ export function restoreSerializedFunctionCallArguments(
   });
 }
 
+/** Appends to `instructions`; a value that is not text stays unchanged. */
+export function appendResponsesInstructions(
+  request: ResponsesRequest,
+  text: string,
+): ResponsesRequest {
+  const { instructions } = request;
+  if (instructions && typeof instructions !== "string") return request;
+  return { ...request, instructions: [instructions, text].filter(Boolean).join("\n\n") };
+}
+
 export const responsesExtractor: RequestExtractor<ResponsesRequest, ResponsesResponse> = {
   extractTexts(request: ResponsesRequest): TextSpan[] {
     return collectText(request).map((item, index) => ({
