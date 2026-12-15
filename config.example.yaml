@@ -68,6 +68,9 @@ masking:
   # pii_detection.scan_roles.
   # denylist_scan_roles: [user, tool, function, mcp, system]
 
+  # Add a short note to masked requests that tells the model to copy placeholders exactly
+  # placeholder_instruction: true
+
 # PII Detection settings (detector service, /analyze contract)
 pii_detection:
   # URL of the detector service (see detector/). Defaults to localhost, which is

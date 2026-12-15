@@ -6,7 +6,12 @@ import { getConfig, type MaskingConfig } from "../config";
 import { formatMaskedRequestForLog } from "../logging/log-content";
 import { logRequest } from "../logging/logger";
 import type { PlaceholderContext } from "../masking/context";
-import { openaiExtractor, remaskOpenAIToolCallArguments } from "../masking/extractors/openai";
+import {
+  appendOpenAISystemText,
+  openaiExtractor,
+  remaskOpenAIToolCallArguments,
+} from "../masking/extractors/openai";
+import { addPlaceholderInstruction } from "../masking/placeholder-instruction";
 import { restoreResponse } from "../masking/restorer";
 import type { PIIDetectResult } from "../pii/request";
 import {
@@ -97,9 +102,14 @@ openaiRoutes.post(
       });
     }
 
-    const upstreamRequest = remaskOpenAIToolCallArguments(
-      config.mode === "mask" ? privacy.request : privacy.requestAfterSecrets,
-      [secretsResult.maskingContext, privacy.piiMaskingContext],
+    const upstreamRequest = addPlaceholderInstruction(
+      remaskOpenAIToolCallArguments(
+        config.mode === "mask" ? privacy.request : privacy.requestAfterSecrets,
+        [secretsResult.maskingContext, privacy.piiMaskingContext],
+      ),
+      appendOpenAISystemText,
+      config.masking,
+      { piiContext: privacy.piiMaskingContext, secretsContext: secretsResult.maskingContext },
     );
     return sendToOpenAI(c, request, {
       request: upstreamRequest,

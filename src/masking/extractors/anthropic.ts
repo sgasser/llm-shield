@@ -170,6 +170,17 @@ function extractBlockText(block: ContentBlock): string {
   return "";
 }
 
+/** Appends to the system prompt; a block list gets a new block so existing cache breakpoints still match. */
+export function appendAnthropicSystemText(
+  request: AnthropicRequest,
+  text: string,
+): AnthropicRequest {
+  const system = Array.isArray(request.system)
+    ? [...request.system, { type: "text" as const, text }]
+    : [request.system, text].filter(Boolean).join("\n\n");
+  return { ...request, system };
+}
+
 /**
  * Anthropic request extractor
  *
