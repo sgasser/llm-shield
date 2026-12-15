@@ -86,7 +86,7 @@ When a request contains masked values, PasteGuard then adds this note:
 | OpenAI Responses and Codex | End of `instructions` |
 | Anthropic Messages, including `count_tokens` | End of `system` |
 
-Requests without masked values and requests routed to a local provider are not changed. The note changes the prompt, so the first masked request in a conversation can miss the provider's prompt cache. It makes rewritten placeholders less likely but cannot rule them out.
+Requests without masked values and requests routed to a local provider are not changed. The note changes the prompt, so the first masked request in a conversation can miss the provider's prompt cache. It makes rewritten placeholders less likely but cannot rule them out. Models that reject system messages, such as Gemma 2, cannot be used with this setting.
 
 ### Conversation Persistence
 
