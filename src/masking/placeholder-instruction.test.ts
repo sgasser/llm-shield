@@ -6,6 +6,10 @@ import { appendOpenAISystemText } from "./extractors/openai";
 import { appendResponsesInstructions } from "./extractors/responses";
 import { addPlaceholderInstruction, PLACEHOLDER_INSTRUCTION } from "./placeholder-instruction";
 
+test("the note never contains a real placeholder, because providers echo instructions back", () => {
+  expect(PLACEHOLDER_INSTRUCTION).not.toMatch(/\[\[\w+_\d+\]\]/);
+});
+
 describe("addPlaceholderInstruction", () => {
   const append = (request: string, text: string) => `${request}|${text}`;
   const enabled = { ...getConfig().masking, placeholder_instruction: true };

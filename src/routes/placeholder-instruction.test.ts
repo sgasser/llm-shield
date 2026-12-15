@@ -41,7 +41,13 @@ const secret = "sk-proj-abc123def456ghi789jkl012mno345pqr678stu901vwx";
 beforeEach(() => {
   config.mode = "mask";
   config.masking = { ...original.masking, placeholder_instruction: true };
-  config.secrets_detection = { ...originalSecretsDetection, enabled: true, action: "mask" };
+  config.secrets_detection = {
+    ...originalSecretsDetection,
+    enabled: true,
+    action: "mask",
+    entities: ["API_KEY_SK"],
+    scan_roles: ["user"],
+  };
 });
 
 afterEach(() => {

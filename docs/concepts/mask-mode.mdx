@@ -78,15 +78,15 @@ masking:
 
 When a request contains masked values, PasteGuard then adds this note:
 
-> This conversation contains placeholders such as [[PERSON_1]] that stand for private data. When you refer to that data, copy the placeholder exactly as written, including both pairs of square brackets. Never shorten, reformat, translate or invent placeholders.
+> This conversation contains placeholders in the form [[TYPE_NUMBER]] that stand for private data. When you refer to that data, copy the placeholder exactly as written, including both pairs of square brackets. Never shorten, reformat, translate or invent placeholders.
 
 | API | Where the note goes |
 |-----|---------------------|
 | OpenAI Chat Completions | End of the leading `system` or `developer` message, or a new `system` message |
 | OpenAI Responses and Codex | End of `instructions` |
-| Anthropic Messages | End of `system` |
+| Anthropic Messages, including `count_tokens` | End of `system` |
 
-Requests without masked values are not changed. The note changes the prompt, so the first masked request in a conversation can miss the provider's prompt cache. It makes rewritten placeholders less likely but cannot rule them out.
+Requests without masked values and requests routed to a local provider are not changed. The note changes the prompt, so the first masked request in a conversation can miss the provider's prompt cache. It makes rewritten placeholders less likely but cannot rule them out.
 
 ### Conversation Persistence
 
