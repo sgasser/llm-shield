@@ -48,7 +48,17 @@ export function createUnmaskingStream(
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   let lineBuffer = "";
-  const restorer = new StreamRestorer({ piiContext, secretsContext, config });
+  // One buffer per choice: with n > 1 the choices stream interleaved, and a
+  // placeholder split across two events must not be glued to another choice's text.
+  const contentRestorers = new Map<number, StreamRestorer>();
+  const getContentRestorer = (choiceIndex: number): StreamRestorer => {
+    let restorer = contentRestorers.get(choiceIndex);
+    if (!restorer) {
+      restorer = new StreamRestorer({ piiContext, secretsContext, config });
+      contentRestorers.set(choiceIndex, restorer);
+    }
+    return restorer;
+  };
   const argumentChannelsByPosition = new Map<string, ToolArgumentChannel>();
   const formatValue = createRestoreFormatter(config);
   const formatArgumentValue = (original: string) =>
@@ -231,22 +241,66 @@ export function createUnmaskingStream(
       }
 
       function flushContent() {
-        const flushed = restorer.flush();
+        for (const [choiceIndex, restorer] of contentRestorers) {
+          const flushed = restorer.flush();
 
-        if (flushed) {
-          enqueueEvent({
-            id: `flush-${Date.now()}`,
-            object: "chat.completion.chunk",
-            created: Math.floor(Date.now() / 1000),
-            choices: [
-              {
-                index: 0,
-                delta: { content: flushed },
-                finish_reason: null,
-              },
-            ],
-          });
+          if (flushed) {
+            enqueueEvent({
+              id: `flush-${Date.now()}`,
+              object: "chat.completion.chunk",
+              created: Math.floor(Date.now() / 1000),
+              choices: [
+                {
+                  index: choiceIndex,
+                  delta: { content: flushed },
+                  finish_reason: null,
+                },
+              ],
+            });
+          }
         }
+      }
+
+      // Restores the text content of every choice in place. `kept` is false when
+      // all restored text is still held in a buffer, so the event carries nothing.
+      function restoreContent(event: Record<string, unknown>): { touched: boolean; kept: boolean } {
+        let touched = false;
+        let kept = false;
+        if (!Array.isArray(event.choices)) return { touched, kept };
+
+        event.choices.forEach((choice: unknown, position: number) => {
+          if (!isRecord(choice) || !isRecord(choice.delta)) return;
+          const content = choice.delta.content;
+          const choiceIndex = typeof choice.index === "number" ? choice.index : position;
+
+          if (typeof content === "string" && content !== "") {
+            const text = getContentRestorer(choiceIndex).restoreChunk(content);
+            choice.delta.content = text;
+            touched = true;
+            kept ||= text !== "";
+          } else if (Array.isArray(content)) {
+            const restorer = getContentRestorer(choiceIndex);
+            const processedContent = content.flatMap((part: OpenAIContentPart) => {
+              if (part.type !== "text" || typeof part.text !== "string") {
+                return [part];
+              }
+
+              const text = restorer.restoreChunk(part.text);
+
+              if (!text) {
+                return [];
+              }
+
+              return [{ ...part, text }];
+            });
+
+            choice.delta.content = processedContent;
+            touched = true;
+            kept ||= processedContent.length > 0;
+          }
+        });
+
+        return { touched, kept };
       }
 
       function processLine(line: string) {
@@ -270,30 +324,12 @@ export function createUnmaskingStream(
           try {
             const parsed = JSON.parse(data);
             const hasRestoredToolArguments = isRecord(parsed) && restoreToolArguments(parsed);
-            const content = parsed.choices?.[0]?.delta?.content;
+            const { touched, kept } = isRecord(parsed)
+              ? restoreContent(parsed)
+              : { touched: false, kept: false };
 
-            if (typeof content === "string" && content !== "") {
-              const text = restorer.restoreChunk(content);
-              parsed.choices[0].delta.content = text;
-
-              if (text || hasRestoredToolArguments) enqueueEvent(parsed);
-            } else if (Array.isArray(content)) {
-              const processedContent = content.flatMap((part: OpenAIContentPart) => {
-                if (part.type !== "text" || typeof part.text !== "string") {
-                  return [part];
-                }
-
-                const text = restorer.restoreChunk(part.text);
-
-                if (!text) {
-                  return [];
-                }
-
-                return [{ ...part, text }];
-              });
-
-              parsed.choices[0].delta.content = processedContent;
-              if (processedContent.length > 0 || hasRestoredToolArguments) enqueueEvent(parsed);
+            if (touched) {
+              if (kept || hasRestoredToolArguments) enqueueEvent(parsed);
             } else if (hasRestoredToolArguments) {
               enqueueEvent(parsed);
             } else {
