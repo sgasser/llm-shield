@@ -321,6 +321,19 @@ export function remaskOpenAIToolCallArguments(
   return requestChanged ? { ...request, messages } : request;
 }
 
+/** Appends to a leading system or developer message, or adds a system message when there is none. */
+export function appendOpenAISystemText(request: OpenAIRequest, text: string): OpenAIRequest {
+  const [first, ...rest] = request.messages;
+  if (first.role !== "system" && first.role !== "developer") {
+    return { ...request, messages: [{ role: "system", content: text }, ...request.messages] };
+  }
+
+  const content = Array.isArray(first.content)
+    ? [...first.content, { type: "text", text }]
+    : [first.content, text].filter(Boolean).join("\n\n");
+  return { ...request, messages: [{ ...first, content }, ...rest] };
+}
+
 /**
  * OpenAI request extractor
  *

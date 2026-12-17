@@ -9,6 +9,7 @@ Primary endpoints:
 - `POST /openai/v1/chat/completions`
 - `POST /anthropic/v1/messages`
 - `POST /codex/responses`
+- `POST /otlp/v1/traces`
 - `GET /health`
 - `GET /info`
 

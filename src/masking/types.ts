@@ -11,6 +11,8 @@ export interface TextSpan {
   partIndex: number;
   nestedPartIndex?: number;
   role?: string;
+  /** Scanned regardless of the scan_roles filters (e.g. telemetry). */
+  alwaysScan?: boolean;
 }
 
 export interface MaskedSpan {

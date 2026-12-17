@@ -656,6 +656,57 @@ describe("POST /anthropic/v1/messages", () => {
   });
 });
 
+describe("POST /anthropic/v1/messages/count_tokens", () => {
+  const secret = "sk-proj-abc123def456ghi789jkl012mno345pqr678stu901vwx";
+
+  async function count() {
+    const upstream: Request[] = [];
+    globalThis.fetch = (async (target: string | URL | Request, init?: RequestInit) => {
+      upstream.push(target instanceof Request ? target : new Request(target, init));
+      return Response.json({ input_tokens: 7 });
+    }) as typeof fetch;
+    const response = await app.request("/anthropic/v1/messages/count_tokens", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "claude-test",
+        messages: [{ role: "user", content: `key ${secret}` }],
+      }),
+    });
+    return { response, upstream };
+  }
+
+  test("masks secrets before forwarding", async () => {
+    config.mode = "mask";
+    config.secrets_detection.action = "mask";
+
+    const { response, upstream } = await count();
+
+    expect(await response.json()).toEqual({ input_tokens: 7 });
+    expect(response.headers.get("X-PasteGuard-Secrets-Masked")).toBe("true");
+    expect(await upstream[0].text()).not.toContain(secret);
+  });
+
+  test("does not forward blocked secrets", async () => {
+    config.mode = "mask";
+    config.secrets_detection.action = "block";
+
+    const { response, upstream } = await count();
+
+    expect(response.status).toBe(400);
+    expect(upstream).toHaveLength(0);
+  });
+
+  test("does not forward in route mode", async () => {
+    config.mode = "route";
+
+    const { response, upstream } = await count();
+
+    expect(response.status).toBe(404);
+    expect(upstream).toHaveLength(0);
+  });
+});
+
 describe("Zod schema preserves cache_control and unknown fields", () => {
   const base = {
     model: "claude-3-sonnet-20240229",

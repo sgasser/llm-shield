@@ -81,7 +81,7 @@ export function detectSecretsInSpans(
 
   const matchCounts = new Map<string, number>();
   const spanLocations: SecretLocation[][] = spans.map((span) => {
-    if (!span.role || !scanRoles.has(span.role)) {
+    if (!span.alwaysScan && (!span.role || !scanRoles.has(span.role))) {
       return [];
     }
     const result = detectSecrets(span.text, config);

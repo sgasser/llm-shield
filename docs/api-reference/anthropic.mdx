@@ -1,16 +1,19 @@
 ---
 title: Anthropic
-description: POST /anthropic/v1/messages
+description: POST /anthropic/v1/messages and /count_tokens
 ---
 
 Generate messages with automatic PII and secrets protection using the Anthropic Messages API.
 
 ```
 POST /anthropic/v1/messages
+POST /anthropic/v1/messages/count_tokens
 ```
 
 <Note>
 This endpoint supports both **mask mode** and **route mode**. Route mode requires a local LLM with Anthropic API support (e.g., Ollama). The request format follows the [Anthropic Messages API](https://platform.claude.com/docs/en/api/messages).
+
+Both endpoints receive PII detection and masking. Other Anthropic endpoints pass their request bodies through unchanged. Token counting returns `404` in route mode.
 </Note>
 
 ## Request
@@ -106,6 +109,29 @@ for await (const event of stream) {
 
 </CodeGroup>
 
+## Token Counting
+
+```bash
+curl http://localhost:3000/anthropic/v1/messages/count_tokens \
+  -H "x-api-key: $ANTHROPIC_API_KEY" \
+  -H "anthropic-version: 2023-06-01" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "claude-sonnet-4-6",
+    "messages": [
+      {"role": "user", "content": "Hello"}
+    ]
+  }'
+```
+
+PasteGuard counts the masked request, which is what the Messages endpoint sends upstream.
+
+```json
+{
+  "input_tokens": 10
+}
+```
+
 ## Response Headers
 
 PasteGuard adds headers to indicate PII and secrets handling:
@@ -127,6 +153,6 @@ PasteGuard scans configured text roles in Anthropic requests. By default it scan
 - **User messages** — String content or text blocks
 - **Tool results** — Text content in tool responses
 
-Assistant messages and system prompts are available as scan roles, but are skipped by default. Add them to `pii_detection.scan_roles` or `secrets_detection.scan_roles` if you want PasteGuard to inspect them.
+Assistant messages and system prompts are available as scan roles, but are skipped by default. Add them to `pii_detection.scan_roles` or `secrets_detection.scan_roles` if you want PasteGuard to inspect them. If you only need the denylist to cover them, `masking.denylist_scan_roles` does that without paying for detector calls — see [Denylist Scan Roles](/configuration/pii-detection#denylist-scan-roles).
 
 PasteGuard also accepts the `tool_addition` and `tool_removal` blocks that Claude Code sends in system messages. When a `tool_addition` block defines a tool inline, PasteGuard scans the tool's description under the role of its message, so it follows `scan_roles` like other system text. A `tool_removal` block only names a tool, so PasteGuard has nothing to scan.

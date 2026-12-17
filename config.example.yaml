@@ -64,6 +64,13 @@ masking:
   #     type: CUSTOMER_ID
   #     regex: true
 
+  # Roles the denylist applies to. Replaces, does not extend. Default:
+  # pii_detection.scan_roles.
+  # denylist_scan_roles: [user, tool, function, mcp, system]
+
+  # Add a short note to masked requests that tells the model to copy placeholders exactly
+  # placeholder_instruction: true
+
 # PII Detection settings (detector service, /analyze contract)
 pii_detection:
   # URL of the detector service (see detector/). Defaults to localhost, which is
@@ -178,3 +185,15 @@ dashboard:
   # auth:
   #   username: admin
   #   password: ${DASHBOARD_PASSWORD}
+
+# Telemetry settings (optional)
+# When otlp_forward.url is set, POST /otlp/v1/traces masks OpenTelemetry trace
+# exports with the same PII and secrets rules and forwards them to that URL.
+# Set OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://<host>:3000/otlp/v1/traces (not the
+# generic OTEL_EXPORTER_OTLP_ENDPOINT, which also sends metrics and logs here, where
+# they get 404) and OTEL_EXPORTER_OTLP_COMPRESSION=none.
+# telemetry:
+#   otlp_forward:
+#     url: http://localhost:4318/v1/traces
+#     headers: {}
+#     timeout_ms: 10000

@@ -301,6 +301,37 @@ pii_detection:
     }
   });
 
+  test("accepts denylist_scan_roles and rejects unknown roles", () => {
+    const validPath = writeConfig(`
+mode: mask
+providers:
+  openai: {}
+  anthropic: {}
+masking:
+  denylist_scan_roles: [user, system]
+pii_detection:
+  detector_url: http://localhost:5002
+`);
+    const invalidPath = writeConfig(`
+mode: mask
+providers:
+  openai: {}
+  anthropic: {}
+masking:
+  denylist_scan_roles: [users]
+pii_detection:
+  detector_url: http://localhost:5002
+`);
+
+    try {
+      expect(loadConfig(validPath).masking.denylist_scan_roles).toEqual(["user", "system"]);
+      expect(() => loadConfig(invalidPath)).toThrow("Invalid configuration");
+    } finally {
+      cleanupConfig(validPath);
+      cleanupConfig(invalidPath);
+    }
+  });
+
   test("accepts masking allowlist and denylist patterns", () => {
     const path = writeConfig(`
 mode: mask
@@ -561,6 +592,79 @@ pii_detection:
 
     try {
       expect(() => loadConfig(path)).toThrow("Invalid configuration");
+    } finally {
+      cleanupConfig(path);
+    }
+  });
+
+  test("telemetry defaults to no OTLP forwarding", () => {
+    const path = writeConfig(`
+mode: mask
+providers: {}
+pii_detection:
+  detector_url: http://localhost:5002
+`);
+    try {
+      expect(loadConfig(path).telemetry).toEqual({});
+    } finally {
+      cleanupConfig(path);
+    }
+  });
+
+  test("telemetry.otlp_forward applies defaults for headers and timeout", () => {
+    const path = writeConfig(`
+mode: mask
+providers: {}
+pii_detection:
+  detector_url: http://localhost:5002
+telemetry:
+  otlp_forward:
+    url: http://collector:4318/v1/traces
+`);
+    try {
+      expect(loadConfig(path).telemetry).toEqual({
+        otlp_forward: {
+          url: "http://collector:4318/v1/traces",
+          headers: {},
+          timeout_ms: 10000,
+        },
+      });
+    } finally {
+      cleanupConfig(path);
+    }
+  });
+
+  test("telemetry.otlp_forward rejects a non-URL target", () => {
+    const path = writeConfig(`
+mode: mask
+providers: {}
+pii_detection:
+  detector_url: http://localhost:5002
+telemetry:
+  otlp_forward:
+    url: not-a-url
+`);
+    try {
+      expect(() => loadConfig(path)).toThrow();
+    } finally {
+      cleanupConfig(path);
+    }
+  });
+
+  test("telemetry.otlp_forward rejects headers that fetch cannot send", () => {
+    const path = writeConfig(`
+mode: mask
+providers: {}
+pii_detection:
+  detector_url: http://localhost:5002
+telemetry:
+  otlp_forward:
+    url: http://collector:4318/v1/traces
+    headers:
+      "bad name": value
+`);
+    try {
+      expect(() => loadConfig(path)).toThrow();
     } finally {
       cleanupConfig(path);
     }

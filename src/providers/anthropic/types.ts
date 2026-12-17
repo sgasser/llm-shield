@@ -194,5 +194,6 @@ export type AnthropicMessage = z.infer<typeof AnthropicMessageSchema>;
 export type Tool = z.infer<typeof ToolSchema>;
 export type AnthropicRequest = z.infer<typeof AnthropicRequestSchema>;
 export type AnthropicResponse = z.infer<typeof AnthropicResponseSchema>;
+export type AnthropicCountTokensResponse = { input_tokens: number };
 export type TextDelta = z.infer<typeof TextDeltaSchema>;
 export type ContentBlockDeltaEvent = z.infer<typeof ContentBlockDeltaEventSchema>;

@@ -5,7 +5,7 @@
 import { type AnthropicProviderConfig, getConfig } from "../../config";
 import { ProviderError } from "../errors";
 import { buildUpstreamHeaders } from "../forwarded-headers";
-import type { AnthropicRequest, AnthropicResponse } from "./types";
+import type { AnthropicCountTokensResponse, AnthropicRequest, AnthropicResponse } from "./types";
 
 export const ANTHROPIC_VERSION = "2023-06-01";
 const DEFAULT_ANTHROPIC_URL = "https://api.anthropic.com";
@@ -25,15 +25,12 @@ export type AnthropicResult =
       model: string;
     };
 
-/**
- * Call Anthropic Messages API
- */
-export async function callAnthropic(
+async function postToAnthropic(
+  path: string,
   request: AnthropicRequest,
   config: AnthropicProviderConfig,
-  clientHeaders: Record<string, string> = {},
-): Promise<AnthropicResult> {
-  const isStreaming = request.stream ?? false;
+  clientHeaders: Record<string, string>,
+): Promise<Response> {
   const baseUrl = (config.base_url || DEFAULT_ANTHROPIC_URL).replace(/\/$/, "");
 
   const headers = buildUpstreamHeaders(clientHeaders, config.api_key, "x-api-key");
@@ -42,7 +39,7 @@ export async function callAnthropic(
   }
 
   const timeoutMs = getConfig().server.request_timeout * 1000;
-  const response = await fetch(`${baseUrl}/v1/messages`, {
+  const response = await fetch(`${baseUrl}${path}`, {
     method: "POST",
     headers,
     body: JSON.stringify(request),
@@ -53,6 +50,20 @@ export async function callAnthropic(
     throw new ProviderError(response.status, response.statusText, await response.text());
   }
 
+  return response;
+}
+
+/**
+ * Call Anthropic Messages API
+ */
+export async function callAnthropic(
+  request: AnthropicRequest,
+  config: AnthropicProviderConfig,
+  clientHeaders: Record<string, string> = {},
+): Promise<AnthropicResult> {
+  const isStreaming = request.stream ?? false;
+  const response = await postToAnthropic("/v1/messages", request, config, clientHeaders);
+
   if (isStreaming) {
     if (!response.body) {
       throw new Error("No response body for streaming request");
@@ -61,6 +72,19 @@ export async function callAnthropic(
   }
 
   return { response: await response.json(), isStreaming: false, model: request.model };
+}
+
+/**
+ * Call Anthropic token counting API
+ */
+export async function callAnthropicCountTokens(
+  request: AnthropicRequest,
+  config: AnthropicProviderConfig,
+  clientHeaders: Record<string, string> = {},
+): Promise<AnthropicCountTokensResponse> {
+  const path = "/v1/messages/count_tokens";
+  const response = await postToAnthropic(path, request, config, clientHeaders);
+  return response.json();
 }
 
 /**

@@ -88,6 +88,17 @@ const DenylistPatternSchema = z
     validateRegexPattern(entry.pattern, entry.regex, ctx, "Invalid denylist regex pattern");
   });
 
+const KNOWN_SCAN_ROLES = ["user", "tool", "function", "mcp", "system", "developer", "assistant"];
+const DEFAULT_SCAN_ROLES = ["user", "tool", "function", "mcp"];
+const scanRoleListSchema = z.array(
+  z.string().refine((role) => KNOWN_SCAN_ROLES.includes(role), {
+    message: `Unknown scan role (allowed: ${KNOWN_SCAN_ROLES.join(", ")})`,
+  }),
+);
+const scanRolesField = scanRoleListSchema
+  .default([...DEFAULT_SCAN_ROLES])
+  .transform((roles) => (roles.length > 0 ? roles : [...DEFAULT_SCAN_ROLES]));
+
 const MaskingSchema = z.object({
   show_markers: z.boolean().default(false),
   marker_text: z.string().default("[protected]"),
@@ -96,6 +107,10 @@ const MaskingSchema = z.object({
     .default([])
     .transform((arr) => [...DEFAULT_ALLOWLIST, ...arr]),
   denylist: z.array(DenylistPatternSchema).default([]),
+  // Roles the denylist applies to. Unset or empty keeps today's behaviour: the
+  // denylist follows pii_detection.scan_roles.
+  denylist_scan_roles: scanRoleListSchema.optional(),
+  placeholder_instruction: z.boolean().optional(),
 });
 
 const PhoneRegionSchema = z
@@ -115,17 +130,6 @@ const PhoneRegionsSchema = z
   })
   .pipe(z.array(PhoneRegionSchema))
   .default([]);
-
-const KNOWN_SCAN_ROLES = ["user", "tool", "function", "mcp", "system", "developer", "assistant"];
-const DEFAULT_SCAN_ROLES = ["user", "tool", "function", "mcp"];
-const scanRolesField = z
-  .array(
-    z.string().refine((role) => KNOWN_SCAN_ROLES.includes(role), {
-      message: `Unknown scan role (allowed: ${KNOWN_SCAN_ROLES.join(", ")})`,
-    }),
-  )
-  .default([...DEFAULT_SCAN_ROLES])
-  .transform((roles) => (roles.length > 0 ? roles : [...DEFAULT_SCAN_ROLES]));
 
 const PIIDetectionSchema = z.object({
   enabled: z.boolean().default(true),
@@ -178,6 +182,29 @@ const DashboardSchema = z.object({
   auth: DashboardAuthSchema.optional(),
 });
 
+const OtlpForwardSchema = z.object({
+  url: z.string().url(),
+  headers: z
+    .record(z.string(), z.string())
+    .refine(
+      (headers) => {
+        try {
+          new Headers(headers);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: "Invalid HTTP header name or value" },
+    )
+    .default({}),
+  timeout_ms: z.coerce.number().int().min(0).default(10000),
+});
+
+const TelemetrySchema = z.object({
+  otlp_forward: OtlpForwardSchema.optional(),
+});
+
 // All supported secret entity types
 const SecretEntityTypes = [
   "OPENSSH_PRIVATE_KEY",
@@ -228,6 +255,7 @@ const ConfigSchema = z
     dashboard: DashboardSchema.prefault({}),
     secrets_detection: SecretsDetectionSchema.prefault({}),
     conversation_persistence: ConversationPersistenceSchema.prefault({}),
+    telemetry: TelemetrySchema.prefault({}),
   })
   .refine(
     (config) => {
@@ -266,6 +294,8 @@ export type DenylistPattern = z.infer<typeof DenylistPatternSchema>;
 export type SecretsDetectionConfig = z.infer<typeof SecretsDetectionSchema>;
 export type ConversationPersistenceConfig = z.infer<typeof ConversationPersistenceSchema>;
 export type ServerConfig = z.infer<typeof ServerSchema>;
+export type TelemetryConfig = z.infer<typeof TelemetrySchema>;
+export type OtlpForwardConfig = z.infer<typeof OtlpForwardSchema>;
 
 /**
  * Replaces ${VAR} and ${VAR:-default} patterns with environment variable values
