@@ -5,6 +5,7 @@ import { logger } from "hono/logger";
 import { getConfig } from "./config";
 import { getLogger } from "./logging/logger";
 import { browserAccessMiddleware } from "./middleware/browser-access";
+import { disableIdleTimeoutWhileStreaming, IDLE_TIMEOUT_SECONDS } from "./middleware/idle-timeout";
 import { getPIIDetector } from "./pii/detect";
 import { anthropicRoutes } from "./routes/anthropic";
 import { apiRoutes } from "./routes/api";
@@ -34,6 +35,9 @@ const requestIdMiddleware = createMiddleware<{ Variables: Variables }>(async (c,
 app.use("*", requestIdMiddleware);
 app.use("*", browserAccessMiddleware);
 app.use("*", logger());
+app.use("/openai/*", disableIdleTimeoutWhileStreaming);
+app.use("/anthropic/*", disableIdleTimeoutWhileStreaming);
+app.use("/codex/*", disableIdleTimeoutWhileStreaming);
 
 // Favicon
 app.get("/favicon.svg", (c) => {
@@ -92,6 +96,7 @@ export default {
   port,
   hostname: host,
   fetch: app.fetch,
+  idleTimeout: IDLE_TIMEOUT_SECONDS,
 };
 
 // Startup validation
