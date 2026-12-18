@@ -2,11 +2,14 @@
  * OTLP trace masking route
  *
  * POST /otlp/v1/traces accepts an OTLP/HTTP ExportTraceServiceRequest
- * (protobuf or JSON), masks PII and secrets in every string attribute with
+ * (protobuf or JSON, optionally gzip-compressed), masks PII and secrets in
+ * every string and bytes attribute, span and event name and status message with
  * the shared privacy pipeline, and forwards the masked batch to the
  * configured telemetry.otlp_forward.url. Enabled only when that URL is set.
  */
 
+import { promisify } from "node:util";
+import { gunzip } from "node:zlib";
 import { type Context, Hono } from "hono";
 import { getConfig } from "../config";
 import { logRequest, normalizeRequestSource } from "../logging/logger";
@@ -34,8 +37,16 @@ import {
 } from "./utils";
 
 const MODEL_LABEL = "otlp/traces";
+// Caps a gzip body's decompressed size so a small compressed bomb can't exhaust memory.
+const MAX_DECOMPRESSED_BYTES = 64 * 1024 * 1024;
+const gunzipAsync = promisify(gunzip);
 
-function errorJson(c: Context, status: 400 | 404 | 415 | 502 | 503, message: string, type: string) {
+function errorJson(
+  c: Context,
+  status: 400 | 404 | 413 | 415 | 502 | 503,
+  message: string,
+  type: string,
+) {
   return c.json({ error: { message, type } }, status);
 }
 
@@ -68,13 +79,8 @@ async function tracesHandler(c: Context) {
   }
 
   const contentEncoding = c.req.header("content-encoding")?.toLowerCase();
-  if (contentEncoding && contentEncoding !== "identity") {
-    return errorJson(
-      c,
-      415,
-      "Compressed OTLP bodies are not supported; set OTEL_EXPORTER_OTLP_COMPRESSION=none",
-      "unsupported_media_type",
-    );
+  if (contentEncoding && contentEncoding !== "identity" && contentEncoding !== "gzip") {
+    return errorJson(c, 415, "Content-Encoding must be gzip or identity", "unsupported_media_type");
   }
 
   const encoding = encodingFromContentType(c.req.header("content-type"));
@@ -87,9 +93,27 @@ async function tracesHandler(c: Context) {
     );
   }
 
+  let raw: Uint8Array = new Uint8Array(await c.req.arrayBuffer());
+  if (contentEncoding === "gzip") {
+    try {
+      // Async so a large body doesn't stall the LLM proxy routes while it inflates.
+      raw = await gunzipAsync(raw, { maxOutputLength: MAX_DECOMPRESSED_BYTES });
+    } catch (error) {
+      if ((error as { code?: string }).code === "ERR_BUFFER_TOO_LARGE") {
+        return errorJson(
+          c,
+          413,
+          `Decompressed OTLP body exceeds ${MAX_DECOMPRESSED_BYTES} bytes`,
+          "payload_too_large",
+        );
+      }
+      return errorJson(c, 400, "Invalid gzip body", "validation_error");
+    }
+  }
+
   let request: OtlpTraceRequest;
   try {
-    request = decodeTraceRequest(new Uint8Array(await c.req.arrayBuffer()), encoding);
+    request = decodeTraceRequest(raw, encoding);
   } catch (error) {
     return errorJson(
       c,
