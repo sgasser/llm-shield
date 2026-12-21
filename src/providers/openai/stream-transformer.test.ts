@@ -723,4 +723,55 @@ describe("createUnmaskingStream", () => {
     expect(events.map((event) => event.id)).toEqual(["chunk-arguments", "chunk-arguments"]);
     expect(output).not.toContain("chunk-late-usage");
   });
+
+  test("restores interleaved content of n > 1 choices with a buffer per choice", async () => {
+    const context = createMaskingContext();
+    context.mapping["[[PERSON_1]]"] = "Alice";
+    context.mapping["[[PERSON_2]]"] = "Bob";
+
+    const contentEvent = (index: number, content: string) =>
+      createSSEEvent({ choices: [{ index, delta: { content }, finish_reason: null }] });
+    const chunks = [
+      contentEvent(0, "Hi [[PERS"),
+      contentEvent(1, "Hello [[PERSON_2]] and [[PER"),
+      contentEvent(0, "ON_1]]!"),
+      contentEvent(1, "SON_1]]!"),
+      "data: [DONE]\n\n",
+    ];
+
+    const output = await consumeStream(
+      createUnmaskingStream(createSSEStream(chunks), context, defaultConfig),
+    );
+    const events = parseJsonEvents(output);
+    const textOf = (index: number) =>
+      events
+        .flatMap((event) => event.choices)
+        .filter((choice) => choice.index === index)
+        .map((choice) => choice.delta.content)
+        .join("");
+
+    expect(textOf(0)).toBe("Hi Alice!");
+    expect(textOf(1)).toBe("Hello Bob and Alice!");
+  });
+
+  test("restores content of every choice in a single event", async () => {
+    const context = createMaskingContext();
+    context.mapping["[[PERSON_1]]"] = "Alice";
+
+    const chunks = [
+      createSSEEvent({
+        choices: [
+          { index: 0, delta: { content: "A [[PERSON_1]]" }, finish_reason: null },
+          { index: 1, delta: { content: "B [[PERSON_1]]" }, finish_reason: null },
+        ],
+      }),
+    ];
+
+    const output = await consumeStream(
+      createUnmaskingStream(createSSEStream(chunks), context, defaultConfig),
+    );
+    const choices = parseJsonEvents(output).flatMap((event) => event.choices);
+
+    expect(choices.map((choice) => choice.delta.content)).toEqual(["A Alice", "B Alice"]);
+  });
 });
