@@ -47,6 +47,7 @@ export interface OtlpAttributed {
 
 export interface OtlpSpan extends OtlpAttributed {
   name?: string;
+  status?: { code?: number; message?: string };
   events?: OtlpAttributed[];
   links?: OtlpAttributed[];
 }
@@ -114,8 +115,8 @@ function isValidScalar(value: unknown, field: protobuf.Field): boolean {
     return Number.isInteger(value);
   }
   if (field.type === "string") return typeof value === "string";
-  // bytes is a base64 string in OTLP/JSON and the extractor doesn't scan it, so
-  // anything that isn't base64 is text that would be forwarded unmasked.
+  // bytes is a base64 string in OTLP/JSON. The extractor scans bytesValue but not
+  // ids, and anything that isn't base64 is text that would be forwarded unmasked.
   if (field.type === "bytes") return typeof value === "string" && isBase64(value);
   if (field.type === "bool") return typeof value === "boolean";
   if (field.type === "double" || field.type === "float") {

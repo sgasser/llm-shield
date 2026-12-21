@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { gzipSync } from "node:zlib";
 import { Hono } from "hono";
 import { decodeTraceRequest, encodeTraceRequest, type OtlpTraceRequest } from "../otlp/codec";
 import type { PIIEntity } from "../pii/detect";
@@ -182,13 +183,43 @@ describe("POST /otlp/v1/traces", () => {
     expect(res.status).toBe(415);
   });
 
-  test("returns 415 with a hint for gzip-compressed bodies", async () => {
+  test("masks a gzip-compressed body and forwards it uncompressed", async () => {
+    const res = await post(
+      gzipSync(encodeTraceRequest(batch, "protobuf")),
+      "application/x-protobuf",
+      {
+        "content-encoding": "gzip",
+      },
+    );
+    expect(res.status).toBe(200);
+    const sent = decodeTraceRequest(captured!.body, "protobuf");
+    expect(
+      sent.resourceSpans?.[0].scopeSpans?.[0].spans?.[0].attributes?.[0].value?.stringValue,
+    ).toBe("Mail [[EMAIL_ADDRESS_1]] about [[PERSON_1]]");
+    expect(captured?.headers["content-encoding"]).toBeUndefined();
+  });
+
+  test("returns 413 for a gzip body that decompresses past the cap", async () => {
+    const res = await post(gzipSync(Buffer.alloc(65 * 1024 * 1024)), "application/x-protobuf", {
+      "content-encoding": "gzip",
+    });
+    expect(res.status).toBe(413);
+    expect(captured).toBeUndefined();
+  });
+
+  test("returns 400 for a body that is not gzip despite its Content-Encoding", async () => {
     const res = await post(JSON.stringify(batch), "application/json", {
       "content-encoding": "gzip",
     });
+    expect(res.status).toBe(400);
+    expect(captured).toBeUndefined();
+  });
+
+  test("returns 415 for other content encodings", async () => {
+    const res = await post(JSON.stringify(batch), "application/json", {
+      "content-encoding": "br",
+    });
     expect(res.status).toBe(415);
-    const body = (await res.json()) as { error: { message: string } };
-    expect(body.error.message).toContain("OTEL_EXPORTER_OTLP_COMPRESSION=none");
   });
 
   test("treats Content-Encoding identity as uncompressed", async () => {
@@ -261,6 +292,7 @@ describe("POST /otlp/v1/traces", () => {
     );
     expect(spans[1].attributes?.[0].value?.stringValue).toBe("[[PERSON_1]]");
     expect(spans[0].name).toBe("chat");
+    expect(spans[0].events?.[0].name).toBe("gen_ai.content.completion");
     expect(res.headers.get("X-PasteGuard-PII-Detected")).toBe("true");
   });
 
@@ -290,6 +322,40 @@ describe("POST /otlp/v1/traces", () => {
     );
     expect(spans[0].traceId).toBe("ASNFZ4mrze8BI0VniavN7w==");
     expect(spans[0].startTimeUnixNano).toBe("1700000000000000000");
+  });
+
+  test("masks span names, event names and status messages", async () => {
+    const res = await post(
+      JSON.stringify(
+        withSpan({
+          name: "lookup john@example.com",
+          status: { code: 2, message: "No account for Max Mustermann" },
+          events: [{ name: "exception john@example.com" }],
+        }),
+      ),
+      "application/json",
+    );
+    expect(res.status).toBe(200);
+    const span = (JSON.parse(new TextDecoder().decode(captured?.body)) as OtlpTraceRequest)
+      .resourceSpans?.[0].scopeSpans?.[0].spans?.[0];
+    expect(span?.name).toBe("lookup [[EMAIL_ADDRESS_1]]");
+    expect(span?.status).toEqual({ code: 2, message: "No account for [[PERSON_1]]" });
+    expect(span?.events?.[0].name).toBe("exception [[EMAIL_ADDRESS_1]]");
+  });
+
+  test.each([
+    ["a base64-shaped secret", "AKIAIOSFODNN7EXAMPLE"],
+    ["a secret encoded as UTF-8 bytes", Buffer.from("key AKIAIOSFODNN7EXAMPLE").toString("base64")],
+  ])("masks %s in a bytesValue attribute", async (_, bytesValue) => {
+    config.secrets_detection.entities = ["API_KEY_AWS"];
+    const bytes = encodeTraceRequest(withAttribute({ bytesValue }) as OtlpTraceRequest, "protobuf");
+    const res = await post(bytes, "application/x-protobuf");
+    expect(res.status).toBe(200);
+    const sent = decodeTraceRequest(captured!.body, "protobuf");
+    const value = sent.resourceSpans?.[0].scopeSpans?.[0].spans?.[0].attributes?.[0].value;
+    expect(Buffer.from(value!.bytesValue!, "base64").toString()).toContain("[[API_KEY_AWS_1]]");
+    expect(value?.bytesValue).not.toContain("AKIAIOSFODNN7EXAMPLE");
+    expect(res.headers.get("X-PasteGuard-Secrets-Masked")).toBe("true");
   });
 
   test("masks secrets per attribute even when the configured action is block", async () => {

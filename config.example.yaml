@@ -191,7 +191,7 @@ dashboard:
 # exports with the same PII and secrets rules and forwards them to that URL.
 # Set OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://<host>:3000/otlp/v1/traces (not the
 # generic OTEL_EXPORTER_OTLP_ENDPOINT, which also sends metrics and logs here, where
-# they get 404) and OTEL_EXPORTER_OTLP_COMPRESSION=none.
+# they get 404).
 # telemetry:
 #   otlp_forward:
 #     url: http://localhost:4318/v1/traces
