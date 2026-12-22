@@ -39,8 +39,10 @@ _EMAIL_RE = re.compile(
 )
 # A trailing "." is allowed (sentence punctuation); it is only rejected when it
 # starts another octet (\.\d), which would make the token a longer dotted-numeric
-# string rather than an IPv4 address.
-_IPV4_RE = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w])(?!\.\d)")
+# string rather than an IPv4 address. Boundaries are ASCII-only (not \w) because
+# CJK characters are \w and IPs often sit directly next to them, as with
+# _CN_RIC_RE below.
+_IPV4_RE = re.compile(r"(?<![0-9A-Za-z_.])(?:\d{1,3}\.){3}\d{1,3}(?![0-9A-Za-z_])(?!\.\d)")
 # IBAN: country + check digits then space-grouped alnum. Case-insensitive, so a
 # lowercase IBAN is also matched; since lowercase can't be told from prose by
 # case, _iban() validates and trims trailing tokens with stdnum to stop the bleed.
@@ -49,7 +51,8 @@ _IBAN_RE = re.compile(
 )
 _CC_RE = re.compile(r"(?<![\d])(?:\d[ \-]?){13,19}(?<![\s\-])(?!\d)")
 # IPv6: generous candidate (hex/colon/dot) gated by Python's ipaddress parser.
-_IPV6_RE = re.compile(r"(?<![\w:.])[0-9A-Fa-f.:]{2,45}(?![\w:.])")
+# ASCII-only boundaries for the same CJK reason as _IPV4_RE.
+_IPV6_RE = re.compile(r"(?<![0-9A-Za-z_:.])[0-9A-Fa-f.:]{2,45}(?![0-9A-Za-z_:.])")
 # EU VAT country prefixes; stdnum.eu.vat validates the per-country checksum.
 _VAT_CC = "AT|BE|BG|HR|CY|CZ|DK|EE|FI|FR|DE|EL|GR|HU|IE|IT|LV|LT|LU|MT|NL|PL|PT|RO|SK|SI|ES|SE|EU"
 # Overlapping (lookahead) candidates so a word prefix like "it" can't hide a real VAT.
