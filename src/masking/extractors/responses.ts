@@ -13,13 +13,25 @@ export type ResponsesResponse = Record<string, unknown>;
 
 const TEXT_KEYS = new Set([
   "arguments",
+  // Tool-call payloads replayed in the input history carry free text too:
+  // code_interpreter_call.code and its outputs' logs, shell commands,
+  // web_search_call.action.query, file_search_call.queries and
+  // apply_patch_call.operation.diff can all hold PII or secrets verbatim.
+  "code",
+  "command",
+  "commands",
   "content",
   "delta",
+  "diff",
   "input",
   "input_text",
   "instructions",
+  "logs",
   "output",
   "output_text",
+  "queries",
+  "query",
+  "refusal",
   "stderr",
   "stdout",
   "text",
@@ -52,17 +64,25 @@ function collectText(
   value: unknown,
   path: Array<string | number> = [],
   inheritedRole?: string,
+  // True for the string items of an array held under a text key, e.g.
+  // file_search_call.queries or a shell call's command list: the item's own
+  // path ends in an index, so the key that marks it as text is its parent's.
+  inTextArray = false,
 ): LocatedString[] {
   if (typeof value === "string") {
     const key = path[path.length - 1];
-    if (typeof key === "string" && TEXT_KEYS.has(key)) {
+    if (inTextArray || (typeof key === "string" && TEXT_KEYS.has(key))) {
       return [{ path, value, role: roleForText(path, inheritedRole) }];
     }
     return [];
   }
 
   if (Array.isArray(value)) {
-    return value.flatMap((item, index) => collectText(item, [...path, index], inheritedRole));
+    const key = path[path.length - 1];
+    const itemsAreText = inTextArray || (typeof key === "string" && TEXT_KEYS.has(key));
+    return value.flatMap((item, index) =>
+      collectText(item, [...path, index], inheritedRole, itemsAreText),
+    );
   }
 
   if (isRecord(value)) {
