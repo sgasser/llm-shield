@@ -197,3 +197,19 @@ dashboard:
 #     url: http://localhost:4318/v1/traces
 #     headers: {}
 #     timeout_ms: 10000
+
+# Optional local-first cross-session memory bridge via Claude-Mem (disabled by default)
+# When enabled, only loopback worker URLs (127.0.0.1, localhost, ::1) are allowed
+# unless allow_remote is explicitly set to true. Writes require allow_save: true
+# and strip <private> tags plus secrets before any POST /api/memory/save call.
+# MCP presets:
+#   local stdio: npx -y claude-mem@17.18.1 mcp
+#   hosted HTTP: https://cmem.ai/api/mcp (OAuth 2.1 PKCE)
+# claude_mem:
+#   enabled: false
+#   worker_url: http://127.0.0.1:37777
+#   allow_remote: false
+#   allow_save: false
+#   # project: my-project-slug
+#   # token: ${CLAUDE_MEM_TOKEN}
+#   timeout_ms: 5000

@@ -205,6 +205,82 @@ const TelemetrySchema = z.object({
   otlp_forward: OtlpForwardSchema.optional(),
 });
 
+const LOOPBACK_IPV4_RE =
+  /^127\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
+const LOOPBACK_MAPPED_IPV6_RE = /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/;
+
+function isLoopbackConfigHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (lower === "localhost" || lower === "[::1]" || lower === "::1") {
+    return true;
+  }
+  return LOOPBACK_IPV4_RE.test(lower) || LOOPBACK_MAPPED_IPV6_RE.test(lower);
+}
+
+const ClaudeMemSchema = z
+  .object({
+    // Disabled by default: no network requests are made unless explicitly enabled
+    // and invoked by the caller.
+    enabled: z.boolean().default(false),
+    worker_url: z.string().url().default("http://127.0.0.1:37777"),
+    allow_remote: z.boolean().default(false),
+    allow_save: z.boolean().default(false),
+    project: z.string().optional(),
+    token: z.string().optional(),
+    timeout_ms: z.coerce.number().int().min(100).max(60000).default(5000),
+  })
+  .superRefine((cfg, ctx) => {
+    try {
+      const parsed = new URL(cfg.worker_url);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["worker_url"],
+          message: "claude_mem.worker_url must use http: or https:",
+        });
+      }
+      if (parsed.username !== "" || parsed.password !== "") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["worker_url"],
+          message: "claude_mem.worker_url must not contain embedded credentials",
+        });
+      }
+      if (parsed.search !== "" || parsed.hash !== "") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["worker_url"],
+          message: "claude_mem.worker_url must not contain a query string or hash",
+        });
+      }
+      if (!cfg.allow_remote && !isLoopbackConfigHost(parsed.hostname)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["worker_url"],
+          message: "claude_mem.worker_url must be a loopback address unless allow_remote is true",
+        });
+      }
+    } catch {
+      // Invalid URL syntax is already reported by z.string().url().
+    }
+
+    if (cfg.project !== undefined && /[\r\n\0]/.test(cfg.project)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["project"],
+        message: "claude_mem.project must not contain CR, LF, or NUL characters",
+      });
+    }
+
+    if (cfg.token !== undefined && /[\r\n\0]/.test(cfg.token)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["token"],
+        message: "claude_mem.token must not contain CR, LF, or NUL characters",
+      });
+    }
+  });
+
 // All supported secret entity types
 const SecretEntityTypes = [
   "OPENSSH_PRIVATE_KEY",
@@ -256,6 +332,7 @@ const ConfigSchema = z
     secrets_detection: SecretsDetectionSchema.prefault({}),
     conversation_persistence: ConversationPersistenceSchema.prefault({}),
     telemetry: TelemetrySchema.prefault({}),
+    claude_mem: ClaudeMemSchema.prefault({}),
   })
   .refine(
     (config) => {
@@ -296,6 +373,7 @@ export type ConversationPersistenceConfig = z.infer<typeof ConversationPersisten
 export type ServerConfig = z.infer<typeof ServerSchema>;
 export type TelemetryConfig = z.infer<typeof TelemetrySchema>;
 export type OtlpForwardConfig = z.infer<typeof OtlpForwardSchema>;
+export type ClaudeMemConfig = z.infer<typeof ClaudeMemSchema>;
 
 /**
  * Replaces ${VAR} and ${VAR:-default} patterns with environment variable values
