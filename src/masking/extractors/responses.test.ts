@@ -104,4 +104,53 @@ describe("Responses Text Extractor", () => {
       },
     ]);
   });
+
+  test("extracts tool-call payloads that carry free text", () => {
+    const request: ResponsesRequest = {
+      model: "gpt-5.5",
+      input: [
+        {
+          type: "code_interpreter_call",
+          code: "send('erin@example.com')",
+          outputs: [{ type: "logs", logs: "sent to erin@example.com" }],
+        },
+        { type: "web_search_call", action: { type: "search", query: "Frank frank@example.com" } },
+        { type: "file_search_call", queries: ["Grace grace@example.com"] },
+        {
+          type: "local_shell_call",
+          action: { type: "exec", command: ["mail", "heidi@example.com"] },
+        },
+        { type: "shell_call", action: { commands: ["curl -u ivan:secret https://example.com"] } },
+        {
+          type: "apply_patch_call",
+          operation: { type: "update_file", diff: "+owner = judy@example.com" },
+        },
+        {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "refusal", refusal: "Cannot help Karl karl@example.com" }],
+        },
+      ],
+    };
+
+    const spans = responsesExtractor.extractTexts(request);
+    expect(spans.map((span) => span.path)).toEqual([
+      "input[0].code",
+      "input[0].outputs[0].logs",
+      "input[1].action.query",
+      "input[2].queries[0]",
+      "input[3].action.command[0]",
+      "input[3].action.command[1]",
+      "input[4].action.commands[0]",
+      "input[5].operation.diff",
+      "input[6].content[0].refusal",
+    ]);
+
+    const masked = responsesExtractor.applyMasked(
+      request,
+      spans.map((span) => ({ ...span, maskedText: "[masked]" })),
+    );
+    expect(JSON.stringify(masked)).not.toContain("@example.com");
+    expect(JSON.stringify(masked)).not.toContain("ivan:secret");
+  });
 });
