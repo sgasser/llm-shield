@@ -60,6 +60,13 @@ pii_detection:
         ttl_hours: 24,
         max_conversations: 10000,
       });
+      expect(config.claude_mem).toEqual({
+        enabled: false,
+        worker_url: "http://127.0.0.1:37777",
+        allow_remote: false,
+        allow_save: false,
+        timeout_ms: 5000,
+      });
     } finally {
       cleanupConfig(path);
     }
@@ -667,6 +674,71 @@ telemetry:
       expect(() => loadConfig(path)).toThrow();
     } finally {
       cleanupConfig(path);
+    }
+  });
+
+  test("ships with claude_mem disabled in the example configuration", () => {
+    const example = loadConfig("config.example.yaml");
+    expect(example.claude_mem.enabled).toBe(false);
+    expect(example.claude_mem.allow_save).toBe(false);
+    expect(example.claude_mem.allow_remote).toBe(false);
+    expect(example.claude_mem.worker_url).toBe("http://127.0.0.1:37777");
+  });
+
+  test("claude_mem rejects non-loopback worker_url unless allow_remote is true", () => {
+    const rejectedPath = writeConfig(`
+mode: mask
+providers: {}
+pii_detection:
+  detector_url: http://localhost:5002
+claude_mem:
+  enabled: true
+  worker_url: https://memory.example.com
+`);
+    const allowedPath = writeConfig(`
+mode: mask
+providers: {}
+pii_detection:
+  detector_url: http://localhost:5002
+claude_mem:
+  enabled: true
+  allow_remote: true
+  worker_url: https://memory.example.com
+`);
+
+    try {
+      expect(() => loadConfig(rejectedPath)).toThrow("Invalid configuration");
+      expect(loadConfig(allowedPath).claude_mem.worker_url).toBe("https://memory.example.com");
+    } finally {
+      cleanupConfig(rejectedPath);
+      cleanupConfig(allowedPath);
+    }
+  });
+
+  test("claude_mem rejects embedded credentials and CR/LF in token or project", () => {
+    const userinfoPath = writeConfig(`
+mode: mask
+providers: {}
+pii_detection:
+  detector_url: http://localhost:5002
+claude_mem:
+  worker_url: http://user:pass@127.0.0.1:37777
+`);
+    const crlfTokenPath = writeConfig(`
+mode: mask
+providers: {}
+pii_detection:
+  detector_url: http://localhost:5002
+claude_mem:
+  token: "abc\\r\\nX-Injected: 1"
+`);
+
+    try {
+      expect(() => loadConfig(userinfoPath)).toThrow("Invalid configuration");
+      expect(() => loadConfig(crlfTokenPath)).toThrow("Invalid configuration");
+    } finally {
+      cleanupConfig(userinfoPath);
+      cleanupConfig(crlfTokenPath);
     }
   });
 });
