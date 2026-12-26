@@ -664,4 +664,32 @@ describe("OpenAI Text Extractor", () => {
       expect(part.custom_field).toBe("preserved");
     });
   });
+
+  test("extracts and masks replayed tool-call arguments", () => {
+    const request = createRequest([
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id: "call_1",
+            type: "function",
+            function: { name: "send", arguments: '{"to":"alice@example.com"}' },
+          },
+        ],
+        // biome-ignore lint/suspicious/noExplicitAny: tool_calls is passthrough
+      } as any,
+    ]);
+    const spans = openaiExtractor.extractTexts(request);
+    expect(spans).toHaveLength(1);
+    expect(spans[0].role).toBe("tool");
+    expect(spans[0].text).toContain("alice@example.com");
+
+    const result = openaiExtractor.applyMasked(request, [
+      { ...spans[0], maskedText: '{"to":"[[EMAIL_1]]"}' },
+    ]);
+    // biome-ignore lint/suspicious/noExplicitAny: tool_calls is passthrough
+    const toolCall = (result.messages[0] as any).tool_calls[0];
+    expect(toolCall.function.arguments).toBe('{"to":"[[EMAIL_1]]"}');
+  });
 });

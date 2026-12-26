@@ -19,9 +19,16 @@ export function detectPattern(
 
       count++;
       existingPositions?.add(match.index);
+      // A capture group marks the secret itself when the pattern needs
+      // context around it (e.g. `Bearer <token>`): only the captured
+      // suffix is masked, so the prefix stays and the same value reuses
+      // the placeholder it got elsewhere.
+      const captured = match[1];
+      const start =
+        captured !== undefined ? match.index + match[0].length - captured.length : match.index;
       locations.push({
-        start: match.index,
-        end: match.index + match[0].length,
+        start,
+        end: start + (captured ?? match[0]).length,
         type: entityType as SecretLocation["type"],
       });
     }
