@@ -355,7 +355,6 @@ export const openaiExtractor: RequestExtractor<OpenAIRequest, OpenAIResponse> = 
           partIndex: 0,
           role: msg.role,
         });
-        continue;
       }
 
       if (Array.isArray(msg.content)) {
@@ -372,6 +371,39 @@ export const openaiExtractor: RequestExtractor<OpenAIRequest, OpenAIResponse> = 
           }
         }
       }
+
+      // Replayed tool-call arguments are forwarded to the provider like
+      // any other history. Remasking only restores placeholders for
+      // values already known from this request, so a value that appears
+      // first (or only) in the arguments would leak unscanned. Scan them
+      // under the tool role, as the Responses extractor scans
+      // function_call arguments.
+      const toolCalls = (msg as { tool_calls?: unknown }).tool_calls;
+      if (Array.isArray(toolCalls)) {
+        toolCalls.forEach((toolCall, toolIdx) => {
+          const fn = (toolCall as { function?: { arguments?: unknown } })?.function;
+          if (typeof fn?.arguments === "string" && fn.arguments) {
+            spans.push({
+              text: fn.arguments,
+              path: `messages[${msgIdx}].tool_calls[${toolIdx}].function.arguments`,
+              messageIndex: msgIdx,
+              partIndex: -1,
+              nestedPartIndex: toolIdx,
+              role: "tool",
+            });
+          }
+        });
+      }
+      const legacy = (msg as { function_call?: { arguments?: unknown } }).function_call;
+      if (typeof legacy?.arguments === "string" && legacy.arguments) {
+        spans.push({
+          text: legacy.arguments,
+          path: `messages[${msgIdx}].function_call.arguments`,
+          messageIndex: msgIdx,
+          partIndex: -2,
+          role: "tool",
+        });
+      }
     }
 
     return spans;
@@ -380,32 +412,47 @@ export const openaiExtractor: RequestExtractor<OpenAIRequest, OpenAIResponse> = 
   applyMasked(request: OpenAIRequest, maskedSpans: MaskedSpan[]): OpenAIRequest {
     const lookup = new Map<string, string>();
     for (const span of maskedSpans) {
-      lookup.set(`${span.messageIndex}:${span.partIndex}`, span.maskedText);
+      lookup.set(
+        `${span.messageIndex}:${span.partIndex}:${span.nestedPartIndex ?? ""}`,
+        span.maskedText,
+      );
     }
 
     const maskedMessages = request.messages.map((msg, msgIdx) => {
+      let maskedMsg = msg;
       if (typeof msg.content === "string") {
-        const key = `${msgIdx}:0`;
-        const masked = lookup.get(key);
-        if (masked !== undefined) {
-          return { ...msg, content: masked };
-        }
-        return msg;
-      }
-
-      if (Array.isArray(msg.content)) {
+        const masked = lookup.get(`${msgIdx}:0:`);
+        if (masked !== undefined) maskedMsg = { ...maskedMsg, content: masked };
+      } else if (Array.isArray(msg.content)) {
         const transformedContent = msg.content.map((part: OpenAIContentPart, partIdx: number) => {
-          const key = `${msgIdx}:${partIdx}`;
-          const masked = lookup.get(key);
+          const masked = lookup.get(`${msgIdx}:${partIdx}:`);
           if (part.type === "text" && masked !== undefined) {
             return { ...part, text: masked };
           }
           return part;
         });
-        return { ...msg, content: transformedContent };
+        maskedMsg = { ...maskedMsg, content: transformedContent };
       }
 
-      return msg;
+      const toolCalls = (msg as { tool_calls?: unknown }).tool_calls;
+      if (Array.isArray(toolCalls)) {
+        const maskedToolCalls = toolCalls.map((toolCall, toolIdx) => {
+          const masked = lookup.get(`${msgIdx}:-1:${toolIdx}`);
+          const fn = (toolCall as { function?: Record<string, unknown> })?.function;
+          if (masked === undefined || !fn) return toolCall;
+          return { ...toolCall, function: { ...fn, arguments: masked } };
+        });
+        maskedMsg = { ...maskedMsg, tool_calls: maskedToolCalls };
+      }
+      const legacyMasked = lookup.get(`${msgIdx}:-2:`);
+      const legacy = (msg as { function_call?: Record<string, unknown> }).function_call;
+      if (legacyMasked !== undefined && legacy) {
+        maskedMsg = {
+          ...maskedMsg,
+          function_call: { ...legacy, arguments: legacyMasked },
+        };
+      }
+      return maskedMsg;
     });
 
     return { ...request, messages: maskedMessages };

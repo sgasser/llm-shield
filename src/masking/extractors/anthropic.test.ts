@@ -1087,4 +1087,40 @@ describe("Anthropic Text Extractor", () => {
       expect(block.cache_control).toEqual({ type: "ephemeral" });
     });
   });
+
+  test("extracts and masks replayed tool_use input leaves", () => {
+    const request = createRequest([
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_use",
+            id: "toolu_1",
+            name: "send",
+            input: { to: "alice@example.com", nested: { note: "call Alice" }, count: 3 },
+          },
+        ],
+      },
+    ]);
+    const spans = anthropicExtractor.extractTexts(request);
+    expect(spans.map((span) => span.text)).toEqual(["alice@example.com", "call Alice"]);
+    expect(spans.every((span) => span.role === "tool")).toBe(true);
+
+    const result = anthropicExtractor.applyMasked(
+      request,
+      spans.map((span, i) => ({
+        ...span,
+        maskedText: i === 0 ? "[[EMAIL_1]]" : "call [[PERSON_1]]",
+      })),
+    );
+    const content = result.messages[0].content;
+    if (!Array.isArray(content)) throw new Error("expected content blocks");
+    const block = content[0];
+    if (block.type !== "tool_use") throw new Error("expected tool_use");
+    expect(block.input).toEqual({
+      to: "[[EMAIL_1]]",
+      nested: { note: "call [[PERSON_1]]" },
+      count: 3,
+    });
+  });
 });
